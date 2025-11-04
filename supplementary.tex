@@ -1,0 +1,236 @@
+\documentclass[letterpaper]{article} % DO NOT CHANGE THIS
+\usepackage[submission]{aaai2026}  % DO NOT CHANGE THIS
+\usepackage{times}  % DO NOT CHANGE THIS
+\usepackage{helvet}  % DO NOT CHANGE THIS
+\usepackage{courier}  % DO NOT CHANGE THIS
+\usepackage[hyphens]{url}  % DO NOT CHANGE THIS
+\usepackage{graphicx} % DO NOT CHANGE THIS
+\urlstyle{rm} % DO NOT CHANGE THIS
+\def\UrlFont{\rm}  % DO NOT CHANGE THIS
+\usepackage{natbib}  % DO NOT CHANGE THIS AND DO NOT ADD ANY OPTIONS TO IT
+\usepackage{caption} % DO NOT CHANGE THIS AND DO NOT ADD ANY OPTIONS TO IT
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem, booktabs}
+\frenchspacing  % DO NOT CHANGE THIS
+\setlength{\pdfpagewidth}{8.5in} % DO NOT CHANGE THIS
+\setlength{\pdfpageheight}{11in} % DO NOT CHANGE THIS
+\usepackage{subcaption}
+% \setcounter{secnumdepth}{2} % Sections will be numbered
+
+\title{Supplementary Material for: Fast and Differentiable Sensor Placement for Air Quality Monitoring}
+
+\author {
+    Author1\textsuperscript{\rm 1}, Author2\textsuperscript{\rm 1}, Author3\textsuperscript{\rm 2}
+}
+\affiliations {
+    \textsuperscript{\rm 1}Indian Institute of Technology Gandhinagar, India\\
+    \textsuperscript{\rm 2}Washington University in St. Louis, USA\\
+    \{author1, author2\}@iitgn.ac.in, author3@wustl.edu
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\fbox{\begin{minipage}{0.9\columnwidth}
+\textbf{A Note to Reviewers:}
+\vspace{0.5em} % Adds a little space
+
+We would like to bring to the reviewers' attention an oversight in the main manuscript. In the Methodology section, under the subsection describing our GD-MI approach, a citation was inadvertently left as a placeholder ([?]). This was meant to be a citation to the foundational work on Bayesian Optimization by \cite{garnett2023bayesian}, which establishes the use of the predictive mean as a standard approximation technique.
+\vspace{0.5em}
+
+We apologize for this oversight.
+\end{minipage}}
+\end{center}
+\vspace{2em} % Add some space after the note before the first section
+
+\section{Experimental Setup}
+This section details the full experimental setup, including the dataset, surrogate model, sensor placement algorithms, and implementation details.
+
+\subsection{Dataset and Preprocessing}
+Our study uses the monthly surface-level PM$_{2.5}$ dataset from Washington University in St. Louis (WUSTL), which has a 0.1\textdegree{} x 0.1\textdegree{} spatial resolution. The preprocessing pipeline involved several steps:
+
+\paragraph{Data Aggregation and Filtering} We first aggregated all individual monthly NetCDF files from January 1998 to December 2019. Years after 2019 were excluded to avoid potential anomalies in air quality patterns caused by the COVID-19 pandemic. The aggregated global dataset was then spatially subsetted to a bounding box covering the Indian subcontinent (latitudes 5\textdegree{} to 39\textdegree{} N, longitudes 67\textdegree{} to 99\textdegree{} E).
+
+\paragraph{Land Masking and Interpolation} To remove oceanic regions, we created a high-resolution land mask using a GeoJSON shapefile of India's borders. This mask was applied to retain only grid points falling within the landmass. Any negative PM$_{2.5}$ fill values were converted to NaN. Since some land-based grid cells still contained missing values, we performed a 2D linear interpolation for each monthly time slice using the \texttt{griddata} function from the SciPy library (\texttt{method="linear"}).
+
+\paragraph{Data Transformation and Scaling} Before being used in our models, the raw PM$_{2.5}$ concentrations were transformed to stabilize training. First, a log-transform ($log(1 + x)$) was applied. Following this, the data was standardized by subtracting the mean and dividing by the standard deviation. These statistics were calculated \textit{only} from the training set (1998-2008) and then applied to the validation (2009-2010) and test (2011-2018) sets to prevent data leakage.
+
+\subsection{Surrogate Model and Training}
+Our surrogate model is a Diagonal Transformer Neural Process (TNP-D). The model was trained using a meta-learning approach on the preprocessed training dataset (1998-2008) to minimize the negative log-likelihood. Key architectural and training hyperparameters are summarized in Table~\ref{tab:hyperparams}.
+
+\begin{table}[h!]
+\centering
+\caption{Surrogate Model (TNP-D) Architecture and Training Hyperparameters.}
+\label{tab:hyperparams}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\ \midrule
+\multicolumn{2}{c}{\textit{General}} \\
+Optimizer & Adam \\
+Learning Rate & $1 \times 10^{-4}$ \\
+Training Epochs & 100 (with early stopping) \\
+Random Seed & 42 \\
+\midrule
+\multicolumn{2}{c}{\textit{Task Construction}} \\
+Context Set Size & 700 \\
+Target Set Size & 5,000 \\
+\midrule
+\multicolumn{2}{c}{\textit{Model Architecture}} \\
+Input Embedding MLP Layers & 4 \\
+Latent Dimension & 64 \\
+Transformer Encoder Layers & 6 \\
+Attention Heads & 4 \\
+Feed-Forward Dimension & 128 \\
+Predictor MLP Layers & 2 \\
+Dropout & 0.0 (None) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Sensor Placement Aquisitions}
+We compare our proposed differentiable approach (GD-MI) against three baselines.
+
+\paragraph{GD-MI (Our Method).} The set of $k$ new sensor locations were initialized as a trainable \texttt{torch.nn.Parameter} tensor by randomly sampling from valid land locations. This tensor was optimized for 50 iterations using the Adam optimizer (learning rate $1 \times 10^{-2}$). The objective function minimizes the mean predictive variance across all candidate locations, augmented with an exponential penalty term to prevent sensors from moving off the valid land grid. As this optimization is sensitive to its random initialization, we perform the full procedure for 5 different random seeds (42, 43, 44, 45, and 46) and report the mean performance and standard deviation across these runs.
+
+\paragraph{MaxVar Baseline.} This is a greedy, sequential algorithm. At each of $k$ steps, it selects the candidate location with the highest mean predictive variance, adds it to the context set, and imputes its PM$_{2.5}$ value autoregressively for the next step's variance computation.
+
+\paragraph{MI Baseline.} The Mutual Information (MI) baseline follows the same greedy, sequential procedure as MaxVar, but uses the expected reduction in global posterior variance as its acquisition function instead of simply the maximum variance.
+
+\paragraph{Random Baseline.} This baseline selects a unique subset of $k$ sensor locations by sampling uniformly without replacement from the candidate pool. To ensure a robust comparison, the reported results are averaged over five independent runs using different random seeds (42, 43, 44, 45, and 46).
+
+\subsection{Time Complexity Analysis}
+The primary computational advantage of our differentiable approach lies in its scalability. We analyze the time complexity of our method and the baselines below. Let $k$ be the number of new sensors to be placed (the budget), $N$ be the number of candidate locations in the pool ($|X_{\text{pool}}|$), and $t_{fwd}$ be the time taken. For this analysis, we assume the candidate pool consists of all locations in the test set, i.e., $X_{\text{pool}} = X_{\text{test}}$.
+
+\paragraph{MaxVar Baseline.}
+The MaxVar baseline is a sequential greedy algorithm. For each of the $k$ steps, it must identify the best location from the pool by performing a single forward pass to compute the predictive variance across all $N$ candidate locations. This process is repeated $k$ times. Therefore, its total time complexity is $O(k \cdot t_{fwd})$, scaling linearly with the sensor budget.
+
+\paragraph{MI Baseline.}
+The Mutual Information baseline is the most computationally expensive. It is a sequential greedy process of $k$ steps. In each step, to find the best candidate, it must individually test every one of the $N$ points in the pool. This requires performing $N$ separate forward passes for each of the $k$ steps. Its total time complexity is therefore $O(k \cdot N \cdot t_{fwd})$.
+
+\paragraph{GD-MI (Our Method).}
+Our method optimizes the locations of all $k$ sensors simultaneously in a single optimization procedure. This procedure runs for a fixed number of iterations, $I$ (50 in our experiments). In each iteration, it performs a constant number of forward passes of the surrogate model to calculate the objective function and update the sensor locations. Crucially, the complexity of these operations does not depend on the size of the candidate pool, $N$. The total time is therefore $O(I \cdot t_{fwd})$. We use a fixed $I=50$ for all our experiments. This aquisition is independent of both the sensor budget $k$ and the pool size $N$. 
+
+\paragraph{Comparison.}
+Our GD-MI method exhibits a constant time complexity $O(I \cdot t_{fwd})$ with respect to both budget $k$ and pool size $N$. In contrast, MaxVar scales linearly with the budget ($O(k \cdot t_{fwd})$), and MI scales with the product of the budget and the pool size ($O(k \cdot N \cdot t_{fwd})$). This analysis clearly demonstrates the superior efficiency and scalability of our differentiable approach, particularly for practical scenarios involving large placement budgets and dense candidate pools.
+
+\subsection{Implementation and Reproducibility}
+The entire codebase was developed in Python 3.10, using PyTorch as the core deep learning framework and libraries such as NumPy and xarray for data handling. All experiments were conducted on a server equipped with an NVIDIA A100 GPU (80GB VRAM) and managed within a Conda environment. Our implementation of the Transformer Neural Process surrogate model is adapted from the official code provided by Nguyen and Grover \cite{nguyen2023transformerneuralprocessesuncertaintyaware}. For reproducibility, the complete source code is provided in an anonymized repository at the following link: \url{https://anonymous.4open.science/r/aqsv2-EEE7/}.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figs/scalability.pdf}
+    \caption{Scalability analysis comparing our GD-MI method with the MI baseline. The plot shows the wall-clock time (log scale) required for sensor selection as the number of candidate pool points increases. For the MI baseline, this is the time to select one sensor; for our GD-PV method, it is the time for a full optimization run for $k=1$. The runtime of GD-MI remains constant, demonstrating its independence from the pool size ($|X_{\text{pool}}|$), while the MI strategy exhibits costly linear scaling.}
+    \label{fig:scalability}
+\end{figure}
+
+\begin{figure*}[t]
+    \centering
+    % Subfigure for k=10
+    \subcaptionbox{\textbf{Reconstruction for $k=10$ sensors.}\label{fig:qualitative_10_india}}{%
+        \includegraphics[width=0.49\textwidth]{figs/quality_10_india.pdf}
+    }
+    \hfill % This command pushes the two figures apart to fill the space
+    % Subfigure for k=50
+    \subcaptionbox{\textbf{Reconstruction for $k=50$ sensors.}\label{fig:qualitative_50_india}}{%
+        \includegraphics[width=0.49\textwidth]{figs/quality_50_india.pdf}
+    }
+    \caption{\textbf{Qualitative comparison of reconstruction quality.} Our GD-MI placement for sensor budgets of $k=10$ (a) and $k=50$ (b).}
+    \label{fig:qualitative_comparison}
+\end{figure*}
+
+\begin{figure*}[t!]
+    \centering
+    % Left plot: Validation RMSE
+    \begin{minipage}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/al_val_rmse_india.pdf}
+    \end{minipage}
+    \hfill % Adds space between figures
+    % Right plot: Validation Variance
+    \begin{minipage}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/al_val_variance_india.pdf}
+    \end{minipage}
+    \hfill % Adds space between figures
+    % Center plot: Test Variance
+    \begin{minipage}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/al_test_variance_india.pdf}
+    \end{minipage}
+    
+    \caption{\textbf{Additional Quantitative Results vs. Sensor Budget ($k$).} From left to right, the plots show: (1) RMSE on the validation set; (2) Mean predictive variance on the validation set; (3) Mean predictive variance on the test set, linking our objective to test performance. These plots collectively show the robustness and effectiveness of the sensor placement strategies.}
+    \label{fig:additional_quant_results}
+\end{figure*}
+
+\subsection{Scalability Analysis}
+To empirically validate the theoretical complexities discussed previously, we conducted a scalability analysis focused on the impact of the candidate pool size, $|X_{\text{pool}}|$. To isolate this variable, the set of target locations used for the objective function was held to a fixed, randomly sampled set of 1000 points for all runs. The candidate pool size was then varied from 500 to 25,000 locations. For the greedy MI baseline, we measured the time taken to place a single sensor ($k=1$), while for our method, we measured the time for the complete 50-iteration optimization for $k=1$.
+
+
+
+
+\begin{algorithm}[h]
+% \label{gdmi}
+\caption{Gradient Descent - Mutual Information (GD-MI)}
+\label{alg:gdmi}
+\begin{algorithmic}[1]
+\STATE \textbf{Require:} \STATE \textbf{Require:} Pre-trained surrogate model $\mathcal{M}$; existing context locations $X_c$ and values $Y_c$; candidate pool $X_{\text{pool}}$; sensor budget $k$; optimization iterations $I$; learning rate $\eta$; spatial grid resolution $\delta$.
+\STATE \textbf{Ensure:} Optimized set of $k$ new sensor locations $X_k^*$.
+\STATE
+\STATE Initialize $X_k \subset X_{\text{pool}}$ by randomly sampling $k$ locations.
+\STATE Initialize optimizer $\mathcal{O}$ (e.g., Adam) for parameters $X_k$.
+\STATE
+ac\STATE \textbf{for} $i=1$ \textbf{to} $I$ \textbf{do}
+\STATE \quad $X_{\text{context}} \leftarrow X_c \cup X_k$ \COMMENT{Combine existing and new sensor locations}
+\STATE
+\STATE \quad $(\mu_k, \_) \leftarrow \mathcal{M}.\text{predict}(X_{\text{context}}, Y_c, X_k)$
+\STATE \quad $Y_k \leftarrow \mu_k$
+\STATE \quad $Y_{\text{context}} \leftarrow Y_c \cup Y_k$
+\STATE
+\STATE \quad $(\_, \sigma_{\text{pool}}) \leftarrow \mathcal{M}.\text{predict}(X_{\text{context}}, Y_{\text{context}}, X_{\text{pool}})$
+\STATE \quad $\mathcal{L}_{\text{var}} \leftarrow \sum_{j=1}^{|X_{\text{pool}}|} \sigma_{\text{pool}}^{(j)}$
+\STATE
+\STATE \quad $d_j \leftarrow \min_{x' \in X_{\text{pool}}} \|X_k^{(j)} - x'\|_2 \quad \forall j \in \{1, \dots, k\}$
+\STATE \quad $\mathcal{L}_{\text{penalty}} \leftarrow \sum_{j=1}^{k} \left( \exp(\max(0, d_j - \delta)) - 1 \right)$
+\STATE
+\STATE \quad $\mathcal{L} \leftarrow \mathcal{L}_{\text{var}} + \mathcal{L}_{\text{penalty}}$
+\STATE
+\STATE \quad Update $X_k$ using optimizer $\mathcal{O}$ with gradients $\nabla_{X_k} \mathcal{L}$.
+\STATE \textbf{end for}
+\STATE
+\STATE $X_k^* \leftarrow$ Final optimized locations in $X_k$.
+\STATE \textbf{return} $X_k^*$
+\end{algorithmic}
+\end{algorithm}
+
+
+
+
+
+The results, presented in Figure~\ref{fig:scalability}, highlight the architectural advantages of our gradient-based approach. As expected, the runtime for the greedy MI baseline exhibits clear linear scaling with the pool size, as its algorithm must evaluate every candidate location. The cost of this strategy becomes prohibitively expensive for large pools, demonstrating the practical limitations of exhaustive search. In stark contrast, the runtime of our GD-PV method remains nearly constant regardless of the candidate pool size. This empirically confirms that our optimization process is decoupled from the number of candidate locations, a fundamental scalability advantage for real-world problems with vast search spaces.
+
+
+
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=\columnwidth]{figs/al_results_val.pdf}
+% \caption{Performance comparison of sensor placement strategies on the validation set. The plot shows the mean predictive variance, averaged over the 2009-2010 validation data, as a function of the number of newly deployed sensors. Our proposed joint optimization method, GD-MI, is compared against the greedy MaxVar heuristic and a Random baseline. For sensor budgets greater than 40, GD-MI achieves a lower predictive variance than the other methods shown. Shaded areas represent the standard deviation over 5 independent runs.}
+% \label{fig:al_results_val}
+% \end{figure}
+
+
+\section{Additional Results}
+This section presents additional qualitative (Figure~\ref{fig:qualitative_comparison}) and quantitative (Figure~\ref{fig:additional_quant_results}) results to complement the findings in the main paper.
+
+
+\subsection{Algorithm Pseudocode}
+To further clarify our proposed method, we provide the pseudocode for GD-MI in Algorithm~\ref{alg:gdmi}
+
+\newpage
+
+\bibliographystyle{aaai}
+\bibliography{main}
+
+\end{document}

@@ -1,0 +1,457 @@
+\documentclass[letterpaper]{article} % DO NOT CHANGE THIS
+\usepackage[submission]{aaai2026}  % DO NOT CHANGE THIS
+\usepackage{times}  % DO NOT CHANGE THIS
+\usepackage{helvet}  % DO NOT CHANGE THIS
+\usepackage{courier}  % DO NOT CHANGE THIS
+\usepackage[hyphens]{url}  % DO NOT CHANGE THIS
+\usepackage{graphicx} % DO NOT CHANGE THIS
+\urlstyle{rm} % DO NOT CHANGE THIS
+\def\UrlFont{\rm}  % DO NOT CHANGE THIS
+\usepackage{natbib}  % DO NOT CHANGE THIS AND DO NOT ADD ANY OPTIONS TO IT
+\usepackage{caption} % DO NOT CHANGE THIS AND DO NOT ADD ANY OPTIONS TO IT
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem, booktabs}
+\frenchspacing  % DO NOT CHANGE THIS
+\setlength{\pdfpagewidth}{8.5in} % DO NOT CHANGE THIS
+\setlength{\pdfpageheight}{11in} % DO NOT CHANGE THIS
+% \setcounter{secnumdepth}{2} % Sections will be numbered
+% \pagenumbering{arabic}
+
+\title{
+% Fast and Scalable Sensor Placement for Air Quality Monitoring
+Scalable Air-Quality Sensor Placement via Gradient-Based Mutual Information Maximization
+}
+
+\author {
+    Author1\textsuperscript{\rm 1}, Author2\textsuperscript{\rm 1}, Author3\textsuperscript{\rm 2}
+}
+\affiliations {
+    \textsuperscript{\rm 1}Indian Institute of Technology Gandhinagar, India\\
+    \textsuperscript{\rm 2}Washington University in St. Louis, USA\\
+    \{author1, author2\}@iitgn.ac.in, author3@wustl.edu
+}
+
+\begin{document}
+
+\maketitle
+
+% Air pollution is a global problem and severely impacts human health. Air quality monitoring networks in many developing nations are critically sparse. This lack of data makes it difficult to address the severe public health impacts of air pollution. Expanding these networks requires solving the Optimal Sensor Placement (OSP) problem, yet existing methods pose a fundamental trade-off: information-theoretic approaches offer high accuracy but do not scale, while heuristic methods scale well but often yield suboptimal placements. To bridge this gap, we reframe OSP as a continuous, gradient-based optimization problem. We treat sensor coordinates as trainable parameters and jointly optimize their positions to minimize the predictive uncertainity of a deep-probabilistic model across the region. On a continental-scale PM2.5 dataset, our method improves the final RMSE by 4\% over the widely used Maximum Variance heuristic and achieves accuracy comparable to the Mutual Information baseline. Importantly, our approach is orders of magnitude faster than these information-theoretic methods. This work delivers a scalable tool for optimal sensor placement, enabling more effective data-driven environmental monitoring and public health interventions in resource-constrained settings.
+%Air pollution poses a critical global health challenge. Many developing countries have sparse monitoring infrastructure, which limits accurate exposure assessment and targeted interventions. Optimal Sensor Placement (OSP) is central to designing monitoring networks that yield maximal information. Heuristic methods scale to large problems but may result in suboptimal predictive performance. Mutual information (MI)–based selection delivers principled, highly informative placements but incurs time complexity that grows linearly with both the number of placements and density of the search grid. We introduce a continuous, gradient-based optimization framework that treats sensor coordinates as differentiable variables and directly maximizes MI. This method scales independent of number of placements and density of the search grid and thus makes MI acquisition tractable over continuous spatial fields. On a small-scale experiment, our method approaches the performance of greedy MI while outperforming other baselines. On a continental-scale PM$_{2.5}$ dataset, it outperforms both random placement and the widely used Maximum Predictive Variance acquisition. 
+
+
+
+\begin{abstract}
+Air pollution is a leading global health threat, yet many developing countries lack the dense monitoring infrastructure needed for accurate exposure assessment and informed policy. Optimal Sensor Placement (OSP) is a foundational challenge in expanding monitoring capacity. While mutual information (MI) offers a principled criterion for selecting informative sensor locations, its computational cost grows with both the number of placements and the density of the candidate grid. We present a scalable, continuous optimization framework that treats sensor coordinates as differentiable parameters and directly maximizes MI. Unlike standard approaches, our method is computationally efficient—its runtime is independent of both the number of placements and the size of the search grid—making MI-based acquisition feasible over large spatial domains. On a continental-scale PM$_{2.5}$ dataset, our method outperforms random placement and the widely-used Maximum Predictive Variance heuristic. In a focused regional study, it approaches the performance of greedy MI while being orders of magnitude faster. Our framework enables practical, information-theoretic sensor placement for real-world environmental monitoring.
+\end{abstract}
+
+
+\section{Introduction}
+%\label{sec:introduction}
+%Air pollution is one of the most pressing global public health threats. According to the World Health Organization (WHO), 99\% of the global population breathes air with pollutant concentrations exceeding recommended safety thresholds~\citep{who2024airpollution}. A fundamental principle of environmental policy is that we cannot manage what we do not measure. This presents a significant barrier to combating air pollution, particularly in developing countries where ground-based monitoring infrastructure is limited. 
+
+
+Air pollution is one of the most urgent public health challenges of our time. According to the World Health Organization (WHO), over 99\% of the global population breathes air that exceeds recommended pollutant thresholds~\citep{who2024airpollution}. A central tenet of environmental policy is that we cannot manage what we do not measure. Yet in many developing countries, the lack of ground-based monitoring infrastructure poses a fundamental barrier to both exposure assessment and effective intervention.
+
+
+%India exemplifies this challenge. Despite having a population exceeding 1.4 billion, the country operates only around 500 official monitoring stations~\citep{cpcb_dashboard_2025}. In the absence of high-resolution local data, it is nearly impossible for policy makers to make targeted decisions to protect public health. In response to this measurement gap, recent research has explored the use of machine learning to estimate pollution levels in unmonitored regions~\citep{vanDonkelaar2016}. However, the accuracy of these estimates depends critically on the spatial distribution of the sensors themselves. This introduces a foundational challenge: where should new sensors be placed to maximize model performance and minimize prediction error? Given the significant capital investment required for regulatory-grade stations, universal coverage remains financially infeasible. As a result, Optimal Sensor Placement (OSP) has become a central problem in data-driven environmental science.
+
+India exemplifies this challenge. Despite a population exceeding 1.4 billion, the country operates only around 500 official monitoring stations~\citep{cpcb_dashboard_2025}. Without high-resolution local data, policymakers lack the evidence needed to design targeted public health interventions. To address this measurement gap, recent work has explored using machine learning to estimate pollution levels in unmonitored regions~\citep{vanDonkelaar2016}. However, the accuracy of these models depends critically on the spatial distribution of the sensors. This raises a foundational question: where should new sensors be placed to maximize predictive performance and minimize error? Given the high cost of regulatory-grade stations, universal deployment is economically unfeasible. As a result, Optimal Sensor Placement (OSP) has emerged as a core problem in data-driven environmental science.
+
+
+%Principled methods based on information theory, such as those maximizing mutual information (MI)~\citep{Krause2008} between selected sensors and the rest of the field, can identify high-quality placements. However, the MI acquisition function requires a look-ahead evaluation for every single candidate location to calculate the potential information gain. This makes its runtime cost proportional to the number of candidate sites, which is infeasible for large domains. In contrast, lightweight heuristics offer speed but at the cost of accuracy. A common example is the greedy placement of sensors at locations with the highest predictive variance, which often leads to spatial clustering, overfitting to local anomalies while neglecting broader coverage. These approaches fail to capture dependencies and redundancies among sensor locations, leading to suboptimal monitoring networks.
+
+Principled methods grounded in information theory, such as maximizing mutual information (MI) between selected sensors and the unobserved field~\citep{Krause2008}, can yield high-quality placements. However, MI-based acquisition requires a look-ahead evaluation at each candidate site to estimate potential information gain, making its runtime scale linearly with the number of candidates—a bottleneck in large domains. On the other hand, lightweight heuristics like greedy selection based on predictive variance offer scalability but sacrifice accuracy. These often result in spatial clustering or redundant placements, as they fail to account for interactions among sensors. Moreover, such methods frequently place sensors along domain boundaries where model uncertainty is artificially inflated due to extrapolation, further degrading the quality and coverage of the monitoring network.
+
+
+%In this work, we introduce a method designed to directly overcome the trade-off between accuracy and computational efficiency in sensor placement. We reframe the discrete task as a continuous, gradient-based optimization problem, addressing the limitations of prior work in two key ways. First, to solve the scalability problem of information-theoretic methods~\citep{Krause2008}, we treat the coordinates of new sensors as trainable parameters. By using gradient descent, our method's runtime is decoupled from the number of candidate locations, allowing it to scale gracefully to large domains without evaluating every possible discrete site. Second, to overcome the suboptimality of fast heuristics, we optimize the entire batch of new sensor locations jointly. This allows our model to account for spatial dependencies and redundancy between all new sensors, which greedy or distance-based methods typically ignore~\citep{yi2019review}. As a result, our approach produces more informative and spatially balanced networks.
+
+In this work, we propose a method that directly addresses the trade-off between accuracy and scalability in sensor placement. We recast the discrete selection problem as a continuous optimization task, enabling gradient-based search over sensor coordinates. This formulation resolves two core limitations of prior work. First, by treating sensor locations as differentiable parameters, our approach avoids evaluating every candidate site and scales independently of grid resolution—making mutual information (MI) acquisition tractable in large spatial domains~\citep{Krause2008}. Second, unlike greedy or distance-based heuristics that select sensors sequentially~\citep{yi2019review}, we jointly optimize the full batch of new placements. This enables the model to account for spatial correlations and redundancy across sensors, resulting in more informative and geographically balanced monitoring networks.
+
+
+%Our experiments on a continental-scale reanalysis air quality dataset validate this approach. The results show our method achieves a predictive RMSE reduction of \textbf{4\%} as compared to the widely-used maximum variance heuristic. Our framework is orders of magnitude faster than traditional information-theoretic methods like Mutual Information (MI), while achieving competitive placement accuracy.
+
+We validate our approach on a continental-scale reanalysis dataset of surface-level PM$_{2.5}$. Our method consistently outperforms the widely-used Maximum Predictive Variance heuristic, achieving a \textbf{4\%} reduction in predictive RMSE. Compared to classical mutual information (MI)–based selection, it is orders of magnitude faster while delivering competitive placement quality.
+
+
+% Our primary contributions are:
+% \begin{enumerate} \itemsep0em
+%     \item We introduce a gradient-based pipeline that jointly optimizes a batch of sensor locations in continuous space, avoiding the suboptimal choices of one-by-one greedy selection methods.
+%     \item We demonstrate on a real-world, continental-scale air quality dataset that our method is highly accurate, significantly outperforming standard heuristics and achieving results competitive with computationally prohibitive baselines.
+%     \item We show that our method's runtime is independent of the number of candidate locations, making it orders of magnitude faster than traditional information-theoretic approaches for large-scale sensor placement.
+% \end{enumerate}
+
+%This combination of accuracy and scalability offers a practical and powerful tool for designing more effective air quality monitoring networks to protect public health.
+
+%All code and data will be released publicly to support reproducibility and future research.
+
+This combination of accuracy and scalability yields a practical tool for designing high-impact air quality monitoring networks that better support public health decision-making.
+
+To enable reproducibility and foster future research, we will release all code and data publicly.
+
+
+% This is all enabled by a Transformer Neural Process (TNP)~\citep{tnp_placeholder}, which we use as a fast, differentiable surrogate model of the $PM\textsubscript{2.5}$ field. By freezing the TNP's weights after an initial training phase, we can efficiently compute the predictive variance and its gradients with respect to the sensor coordinates themselves, allowing for direct optimization of the sensor placements.
+
+
+\section{Related Work}
+
+\subsection{Classical Sensor Placement: Information Theory and Submodularity}
+
+Classical approaches to Optimal Sensor Placement (OSP) are rooted in information theory and have traditionally relied on probabilistic surrogate models like Gaussian Processes (GPs). GPs are prized for their ability to provide well-calibrated uncertainty estimates, making them a natural fit for model-based placement strategies~\citep{williams2006gaussian}. Within this framework, a dominant paradigm is to select locations that maximize an information-theoretic criterion, such as the mutual information (MI) between the selected sensors and the unobserved field. A key theoretical breakthrough was the proof that the MI objective is submodular. This property allows a simple greedy algorithm to find a near-optimal set of sensor locations with strong performance guarantees~\citep{Krause2008}.
+
+However, these methods have significant computational limitations. Standard GPs require inversion of large covariance matrices, resulting in cubic time complexity ($O(N^3)$). Moreover, evaluating the MI acquisition function requires look-ahead computations at each candidate location to assess the marginal gain in information. As a result, the total runtime scales linearly with both the number of candidate sites and the number of placements. This makes classical MI-based approaches impractical for high-resolution or large-scale domains such as continental air quality monitoring, motivating the development of more scalable alternatives.
+
+% Classical approaches to Optimal Sensor Placement (OSP) are rooted in information theory and have traditionally relied on probabilistic surrogate models like Gaussian Processes (GPs). GPs are prized for their ability to provide well-calibrated uncertainty estimates, making them a natural fit for model-based placement strategies~\cite{williams2006gaussian}. Within this framework, a dominant paradigm is to select locations that maximize an information-theoretic criterion, such as the mutual information (MI) between the selected sensors and the unobserved field. A key theoretical breakthrough was the proof that the MI objective is submodular. This property allows a simple greedy algorithm to find a near-optimal set of sensor locations with strong performance guarantees~\cite{Krause2008}.
+
+% However, the primary limitation of these classical methods is their computational complexity. Their reliance on standard GPs, which involve inverting large covariance matrices, results in a cubic runtime ($O(N^3)$). This poor scalability makes them computationally intractable for the large, real-world domains required for effective air quality monitoring, creating a need for more efficient approaches.
+
+\subsection{Modern Learning-Based Approaches}
+
+The scalability issues of classical methods have motivated a shift towards modern, data-driven strategies for OSP. Many approaches frame the problem as active learning, where a model iteratively queries for sensor data at the most informative locations to improve its performance~\citep{settles2009active}. More recently, meta-learning has emerged as a powerful paradigm~\citep{finn2017modelagnosticmetalearningfastadaptation}. Models like Neural Processes (NPs) are trained across a wide distribution of tasks (e.g., different pollution fields) to learn an efficient placement strategy that can rapidly adapt to new environments from only a few observations~\citep{garnelo2018neural}.  This NP-based approach has been successfully applied to environmental sensor placement using sophisticated variants like Convolutional Gaussian Neural Process (ConvGNP)~\citep{andersson2024environmental}.
+
+However, a common limitation of these strategies is their reliance on discrete, sequential selection policies. The learned policies can be sensitive to the training distribution and are typically non-differentiable, preventing the direct, joint optimization of an entire batch of sensor locations at once.
+
+% \subsection{Differentiable Subset Selection}
+
+% A parallel line of research has focused on making discrete selection problems amenable to gradient-based optimization through continuous relaxations. A prominent technique in this area is the Gumbel-Softmax reparameterization trick~\citep{jang2016categorical}, which provides a differentiable approximation to sampling from a discrete categorical distribution. These principles have been successfully applied to problems like dynamic sensor selection in bandwidth-constrained body-sensor networks, where a neural network learns which sensors to activate~\citep{10852235}. Other related methods have used Sinkhorn iterations~\citep{mena2018learning} to learn differentiable permutations or subset selections.
+
+% These methods have been highly successful for problems like feature selection and neural architecture search (NAS), where the goal is to select a subset from a fixed, discrete set of items. Our task of sensor placement, however, is fundamentally a spatial optimization problem where the ideal locations may not lie on a predefined grid. Our work is inspired by this principle of continuous relaxation, but instead of relaxing a choice over discrete indices, we directly optimize the sensor's continuous spatial coordinates, offering a more flexible and powerful approach.
+
+\subsection{Domain-Specific Work: Air Quality Monitoring}
+
+Finally, our work is situated within the specific domain of air quality monitoring, where sensor placement has significant societal implications. A large body of research has focused on forecasting air quality using deep learning, leveraging spatiotemporal models to predict pollutant concentrations~\citep{Xing2020}. In parallel, a number of studies have addressed OSP for air quality, often focusing on specific urban areas and using methods like greedy selection or land-use regression to inform placements~\citep{ChangSilva2024}.
+
+Recognizing the social dimensions of monitoring, a growing and vital area of research focuses on equitable placement strategies. These works aim to design networks that explicitly address environmental justice concerns by prioritizing coverage in vulnerable or historically underserved communities~\citep{Holstein_2019}.
+
+However, these domain-specific approaches are typically limited by framing sensor placement as a discrete selection problem solved with suboptimal, greedy methods. Many existing methods are designed for smaller, city-scale problems and do not scale to continental-level domains, nor do they offer a mechanism to find the jointly optimal set of locations that maximally improves the overall predictive accuracy.
+
+% \section{Problem Formulation}
+
+% Let $X = \{x_1, x_2, \ldots, x_N\} \subset \mathbb{R}^2$ denote the set of all spatial locations in a region of interest. A subset $X_c \subset X$ represents locations equipped with existing sensors, along with their corresponding observation i.e PM\textsubscript{2.5} $Y_c$. The remaining locations, $X_{\text{pool}} = X \setminus X_c$, are considered candidates for additional sensor deployment. We also define a set of target locations $X_t \subset X$, where the performance of the model is evaluated.
+
+% Given a budget of $k$ sensors, the objective is to select a subset $X_{\text{new}} \subseteq X_{\text{pool}}$ with cardinality $|X_{\text{new}}| = k$ such that, when added to $X_c$, the predictive uncertainty of the model over $X_t$ is minimized.
+
+% Let $p(y_t \mid x_t, X_c, Y_c, X_{\text{new}})$ denote the predictive distribution at a target location $x_t \in X_t$, conditioned on existing observations $(X_c, Y_c)$ and the hypothetical addition of sensors at $X_{\text{new}}$. We quantify predictive uncertainty using the entropy of this distribution. For the Gaussian distributions produced by our model, this objective is equivalent to minimizing the predictive variance.
+
+% The optimal set of new sensor locations is then obtained by:
+% \begin{equation}
+% X_{\text{new}}^* = \arg\min_{\substack{X_{\text{new}} \subseteq X_{\text{pool}} \\ |X_{\text{new}}| = k}} \mathbb{E}_{x_t \in X_t} \left[ \mathcal{H}\left( p(y_t \mid x_t, X_c, Y_c, X_{\text{new}}) \right) \right]    
+% \end{equation}
+
+% where $\mathcal{H}(\cdot)$ denotes the entropy function. This objective prioritizes sensor placements that minimize predictive uncertainty across unobserved regions.
+
+\section{Problem Formulation}
+
+Let $X_c$ and $Y_c$ be the locations and observations of existing sensors. Given a budget of $k$ new sensors to select from a candidate pool $X_{\text{pool}}$, our goal is to find a new set of locations $X_{\text{new}}$ that minimizes predictive uncertainty over a target set of locations $X_t$. Since the true future error is unknown during placement, we minimize the predictive variance, a standard proxy for potential prediction error in active learning~\citep{settles2009active}. Formally, the optimal set of new sensor locations $X_{\text{new}}^*$ is found by solving:
+\begin{equation}
+X_{\text{new}}^* = \arg\min_{\substack{X_{\text{new}} \subseteq X_{\text{pool}} \\ |X_{\text{new}}| = k}} \mathbb{E}_{x_t \in X_t} \left[ \text{Var}\left( y_t \mid x_t, X_c, Y_c, X_{\text{new}}) \right) \right]
+\end{equation}
+where $\text{Var}(\cdot)$ is the predictive variance from our surrogate model.
+
+
+\section{Methodology}
+
+The optimization objective defined in the previous section involves selecting an optimal set of $k$ new sensor locations from the pool $X_{\text{pool}}$, resulting in a combinatorial search space of size $\binom{|X_{\text{pool}}|}{k}$. Exploring this space exhaustively is computationally infeasible for any real-world deployment~\citep{guestrin2005near}. To overcome this, we recast sensor placement as an active learning problem and adopt uncertainty sampling as our acquisition strategy, in line with prior work that has leveraged uncertainty-driven heuristics for sensor selection~\citep{andersson2024environmental}. This approach prioritizes adding sensors in regions where the model is least confident, under the assumption that predictive uncertainty correlates with the potential generalization error.
+
+A greedy naive placement of sensors based on maximum uncertainty fails to account for interaction effects between sensor locations and can lead to suboptimal joint configurations ~\citep{Krause2008}. Instead, we jointly optimize all $k$ sensor positions. This requires a surrogate model that produces principled uncertainty estimates over the entire spatial field.
+
+To meet these requirements, we employ \textit{Neural Processes }(NP)~\citep{garnelo2018neural} as our predictive model. NPs combine the flexibility of neural networks with the ability to produce coherent predictive distributions over functions, making them particularly well suited for data-efficient learning in spatiotemporal domains. This section details our modeling choices, acquisition strategies, and training procedures.
+
+\subsection{Neural Processes}
+
+Neural processes (NP) are a family of meta‑learning models that combine the flexibility and scalability of deep neural networks with the principled uncertainty quantification traditionally provided by Gaussian processes. At their core, NPs learn to map a set of observed inputs and outputs (context) $(X_c, Y_c)$ to a full posterior predictive distribution over a set of unlabelled points (target) $(X_t)$. By training across many functions (in our case, monthly $PM\textsubscript{2.5}$ fields), NPs learn an amortized inference procedure that can rapidly adapt to new spatial patterns from only a sparse set of sensor readings, making them especially suited for data‑efficient, active learning tasks. Crucially, unlike deterministic models, NPs provide coherent predictive variances that reflect both model and data uncertainty, enabling principled sensor selection via uncertainty‑driven acquisition functions. This rich combination of accuracy and uncertainty quantification establishes NP as an ideal surrogate for our placement task. Our methodology therefore begins with a rigorous empirical benchmark, comparing several NP variants against classical and deterministic baselines to identify the most robust model for our active learning pipeline.
+
+\subsection{Surrogate Model Benchmarking}
+
+To this end, we conducted a comprehensive benchmark of diverse modeling approaches---including classical baselines like Gaussian Process, deterministic regressors, and multiple variants of Neural Processes (NPs) ---on the WUSTL PM$_{2.5}$ dataset~\cite{doi:10.1021/acsestair.3c00054}. All models were evaluated on their ability to predict held-out PM$_{2.5}$ concentrations over a strictly chronological validation set, a standard practice for mitigating information leakage in spatiotemporal modeling~\cite{andersson2024environmental}. We used Negative Log-Likelihood (NLL) to assess uncertainty calibration and Root Mean Square Error (RMSE) for predictive accuracy. Among all contenders, the Diagonal Transformer Neural Process (TNP-D)~\cite{nguyen2023transformerneuralprocessesuncertaintyaware} delivered the strongest performance on the validation set. Its ability to combine strong predictive accuracy with well-calibrated uncertainty estimates makes it a highly robust candidate. Consequently, on the basis of its superior validation metrics, we adopt TNP-D as the surrogate model for all subsequent experiments. The complete benchmark results, model details, and implementation specifics are provided in \ref{benchmarking}.
+
+\subsection{Sensor Placement Acquisitions}
+
+In this section, we formally define the employed acquisitions for sensor placements. We begin by introducing standard baseline strategies used for comparison, followed by our proposed gradient-based method for jointly optimizing sensor placements.
+
+\paragraph{Maximum Variance (MaxVar)} This is a greedy, uncertainty-driven heuristic. In each step, it selects the single location from the pool of candidates ($X_{pool}$) with the highest predictive variance, conditioned on the set of already placed sensors ($X_c$). The selected location is: \begin{equation} x_{new}^{(i)} = \arg\max_{x \in X_{pool}} \text{Var}(y | x, X_c, Y_c) \end{equation} This location is then added to $X_c$, and the process is repeated. 
+
+% \paragraph{Maximum Distance (MaxDist)} This is a diversity-promoting heuristic that is completely uninformed by the model's predictions. It greedily selects the candidate location that is farthest from any existing sensor, encouraging broad spatial coverage. The selected location is: \begin{equation} x_{new}^{(i)} = \arg\max_{x \in X_{pool}} \left( \min_{x_c \in X_c} ||x - x_c||_2 \right) \end{equation} This location is then added to $X_c$, and the process is repeated. 
+\paragraph{Random Placement} For this baseline, new sensor locations are selected by sampling uniformly at random and without replacement from the pool of valid candidate locations, $X_{pool}$. This strategy serves as a lower-bound on performance and helps quantify the gains achieved by more intelligent placement methods.
+
+\paragraph{Mutual Information (MI).}
+A principled strategy for active sensor placement is to select the location that maximizes the expected reduction in predictive uncertainty over the target region. This corresponds to maximizing the Mutual Information (MI) between the new observation and the unobserved target outputs. Formally, the new sensor locations are selected by solving:
+\begin{equation}
+\begin{split}
+X_{\text{new}}^{*} = \arg\max_{X_{\text{new}} \subset X_{\text{pool}}} \;
+& \mathbb{H}[Y_t \mid X_c, Y_c] \\
+& - \mathbb{H}[Y_t \mid X_c, Y_c, X_{\text{new}}, \hat{Y}_{\text{new}}]
+\end{split}
+\end{equation}
+
+where \( \mathbb{H}(\cdot) \) denotes entropy, and \( \hat{Y}_{\text{new}} \) refers to the predicted measurements at candidate points (used for a look-ahead estimate). While theoretically appealing, computing this objective for every candidate subset is computationally intensive, especially in large-scale domains such as all of India. Hence, we evaluate MI only in a focused regional case study (Section~\ref{sec:case_study_MP}) and treat it as a strong but computationally expensive baseline.
+
+\subsection{Gradient Descent Mutual Information (GD-MI)}
+
+Our proposed placement strategy directly optimizes the coordinates of a batch of \(k\) new sensors, \(X_{\text{new}} = \{x_1, \dots, x_k\}\), to jointly minimize a composite differentiable acquisition function. This approach treats the sensor locations themselves as trainable parameters within an optimization loop. The acquisition function is based on a look-ahead procedure that estimates the expected reduction in future uncertainty. Since the true ground-truth observations at the proposed new locations are unknown, we must approximate the expected information gain. We do this by first imputing the likely sensor readings at those locations. These imputed values, \(\hat{Y}_{\text{new}}\), are the model's mean predictions conditioned on the currently existing sensors \((X_c, Y_c)\): \begin{equation} \hat{Y}_{\text{new}} = \mathbb{E}[Y | X_{\text{new}}, X_c, Y_c] \end{equation} This use of the predictive mean is a standard technique in active learning, serving as a computationally tractable approximation for the full integral over the predictive distribution. It allows us to simulate the state of our knowledge after a new sensor is placed by using the model's own predictive mean as an estimate of what that sensor will observe. We then form a hypothetical, augmented context set,
+\begin{equation*}
+    C_{\text{aug}} = (X_c \cup X_{\text{new}}, Y_c \cup \hat{Y}_{\text{new}})
+\end{equation*}
+The primary objective, \(\mathcal{L}_{\text{var}}\), is to minimize the expected predictive variance across the entire target set, \(X_t\), conditioned on this augmented context: \begin{equation} \mathcal{L}_{\text{var}}(X_{\text{new}}) = \mathbb{E}_{x_t \in X_{t}}[\text{Var}(y_t | C_{\text{aug}})] \end{equation} A key challenge in unconstrained optimization is that the sensor coordinates may drift into invalid locations (e.g., oceans). To address this, we introduce a differentiable out-of-region penalty, \(\mathcal{L}_{\text{OOR}}\), which grows exponentially as a point moves away from the valid land grid. 
+\begin{equation}
+\small
+\mathcal{L}_{\text{OOR}}(X_{\text{new}}) = 
+\sum_{i=1}^{K} \left[
+\exp \left( 
+\text{ReLU} \left(
+\min_{\mathbf{x} \in X_t} 
+\| \mathbf{x}_{\text{new}}^{(i)} - \mathbf{x} \|_2 - \delta 
+\right) 
+\right) - 1
+\right]
+\end{equation}
+
+Here $\delta$ is the difference between any neighboring grid points. The final objective is the following: 
+\begin{equation}
+\mathcal{L}(X_{\text{new}}) = \mathcal{L}_{\text{var}}(X_{\text{new}}) + \mathcal{L}_{\text{OOR}}(X_{\text{new}}) 
+\end{equation} 
+The locations in \(X_{\text{new}}\) are initialized from the pool of locations $X_{\text{pool}}$, and their positions are updated iteratively using the Adam optimizer~\cite{kingma2017adammethodstochasticoptimization}. This end-to-end, gradient-based approach allows the model to account for complex interaction effects between all $k$ new sensor locations simultaneously. Since the other baseline methods select from a discrete set of grid points, for a fair comparison, the final continuous coordinates found by our method are snapped to the nearest grid point in $X_{\text{pool}}$ for evaluation.
+
+% \subsection{Computational Efficiency of Acquisition Strategies}
+% We now compare the computational cost of the acquisition strategies for active sensor placement: Max Variance, Mutual Information, and our proposed GD-MI. Each method differs in how sensor locations are selected and in the number of model evaluations required. For consistency, we assume that the target set \( X_t \) equals the pool set \( X_{\text{pool}} \), and that a single model forward pass can evaluate all points in \( X_t \). Let \( k \) denote the number of sensors to be placed, \( n_{\text{pool}} = |X_{\text{pool}}| \) the number of candidate points, \( \tau_{\text{fwd}} \) the time for one model forward pass, and \( I \) the number of optimization steps for gradient-based selection.
+
+% Max Variance requires a single forward pass to compute predictive variances over all candidate points. The point with the highest variance is selected at each step. Since sensor selection is greedy and repeated \( k \) times, the total cost scales linearly with \( k \).\\
+% \textbf{Cost:} \( \mathcal{O}(k \cdot \tau_{\text{fwd}}) \)
+% Mutual Information (MI) estimates the utility of each candidate location by simulating the effect of placing a sensor there and measuring the resulting information gain about the unobserved region. This requires evaluating all points in the target set for each candidate location. This requires evaluating all points in \( X_{\text{pool}} \) for each of the \( k \) steps.\\
+% \textbf{Cost:} \( \mathcal{O}(k \cdot n_{\text{pool}} \cdot \tau_{\text{fwd}}) \)\\, This quadratic dependence makes MI computationally prohibitive for large domains.
+
+% Gradient-based Placement optimizes \( k \) sensor locations jointly by treating their coordinates or logits as differentiable parameters and updating them through gradient descent to minimize predictive variance. This process requires \( I \) model forward passes.\\
+% \textbf{Cost:} \( \mathcal{O}(I \cdot \tau_{\text{fwd}}) \)\\
+% Our method is \textit{independent} of both \( k \) and \( n_{\text{pool}} \), making it scalable to large domains and batch sizes.
+
+\section{Experiments and Results}
+
+\subsection{Dataset and Preprocessing}
+
+Following prior work that leverages global reanalysis data for air quality modeling and sensor placement research~\cite{andersson2024environmental}, we use the monthly surface-level $PM\textsubscript{2.5}$ dataset from Washington University in St. Louis (WUSTL) at a 0.1\textdegree{} spatial resolution. This dataset integrates satellite aerosol optical depth (AOD) retrievals, chemical transport model outputs, and ground-based monitoring observations using Gaussian process regression to produce globally consistent $PM\textsubscript{2.5}$ estimates. We focus on a regional subset covering the Indian subcontinent, spanning latitudes \([5^\circ, 39^\circ]\) and longitudes \([67^\circ, 99^\circ]\). To eliminate oceanic regions, we apply a land mask and retain only grid points over land. We use data from January 1998 to December 2018 to construct a temporally rich dataset, capturing seasonal and interannual variability while avoiding distortions from the COVID-19 pandemic period.
+
+To ensure a realistic and temporally coherent evaluation setting, we partition the dataset chronologically: the training set spans January 1998 to December 2008, the validation set includes January 2009 to December 2010, and the test set covers January 2011 to December 2018. This forward-in-time split mitigates information leakage and better reflects the deployment scenario of learning from historical data to inform future predictions. For preprocessing, raw PM\textsubscript{2.5} concentrations are log-transformed to reduce skewness and then standardized to have zero mean and unit variance. This transformation stabilizes model training and ensures consistency across different spatial and temporal contexts. The resulting processed dataset serves as input to all neural process models evaluated in this study. Further implementation details, including masking and interpolation routines, are provided in supplementary material.
+
+\subsection{Surrogate model Evaluation and Selection}
+\label{benchmarking}
+As established in our methodology, the foundational step of our approach is the selection of a robust surrogate model. This section provides the detailed experimental setup and comparative results from the comprehensive benchmark used to make this selection.
+\paragraph{Training and Evaluation.} We evaluated the models on two primary metrics: Root Mean Square Error (RMSE) for predictive accuracy and Negative Log-Likelihood (NLL) for uncertainty calibration. All neural models were implemented in PyTorch and trained with early stopping based on validation NLL. Following the meta-learning paradigm~\cite{finn2017modelagnosticmetalearningfastadaptation}, each training iteration involved sampling a random monthly snapshot from the training set and constructing a new task by randomly selecting 700 context points and 5,000 target points. The final performance was evaluated on the held-out validation and test sets. Further implementation details such as optimizer and hardware are provided in the supplementary material.
+
+\begin{table}[t]
+    \centering
+    \begin{tabular}{lrr}
+    \toprule
+      Model   &  NLL ($\downarrow$) & RMSE ($\downarrow$)\\
+    \midrule
+         % CNP & -0.39 $\pm$ 0.003 & 11.90 $\pm$ 0.030\\
+         % CANP & 0.01 $\pm$ 0.002 & 7.80 $\pm$ 0.036 \\
+         % ConvCNP & 0.16 $\pm$ 0.004 & 7.13 $\pm$ 0.062 \\
+         % ConvGNP & -0.1987 & 0.3307 \\
+         % 1NN & - & 7.07 $\pm$ 0.03\\
+         % IDW & - & 6.09 $\pm$ 0.08\\
+         CNP & 0.48 $\pm$ 0.00 & 11.46 $\pm$ 0.09 \\
+         Random Forest & -0.11 $\pm$ 0.00 & 6.55 $\pm$ 0.08 \\
+         Gaussian Process & -0.19 $\pm$ 0.00 & 5.16 $\pm$ 0.08 \\
+         CANP & -0.19 $\pm$ 0.00 & 6.15 $\pm$ 0.05 \\
+         ConvCNP & -0.27 $\pm$ 0.00 & 5.28 $\pm$
+         0.07\\
+         ConvGNP & -0.30 $\pm$ 0.00 & 5.31 $\pm$ 0.06 \\
+          TabPFN & -0.37 $\pm$ 0.00 & 5.09 $\pm$ 0.05\\
+         TNP-D & \textbf{-0.44 $\pm$ 0.00} & \textbf{4.90 $\pm$ 0.04} \\
+    \bottomrule
+    \end{tabular}
+    \caption{Performance of various models on the validation dataset spanning over 2009 and 2010. NLL = Negative Log Likelihood (lower is better) and RMSE = Root Mean Squared Error (lower is better)}
+    \label{tab:val_nll}
+\end{table}
+
+\begin{table}[t]
+    \centering
+\begin{tabular}{lrr}
+\toprule
+ Model & NLL ($\downarrow$) & RMSE ($\downarrow$)\\
+\midrule
+ CNP & 0.98 & 24.99 \\
+ Random Forest & 2.43 & 15.37 \\
+ CANP & 0.82 & 14.48 \\
+ % ANP & 1.21 & 21.33 \\
+ ConvGNP & 1.04 & 12.25 \\
+ TabPFN & 0.39 & 11.23 \\
+ ConvCNP & 0.59 & 10.78 \\
+ Gaussian Process & 0.42 & 10.31 \\
+ TNP-D & 0.51 & 9.11 \\
+\bottomrule
+\end{tabular}
+\caption{Performance of various models on the test dataset. NLL = Negative Log Likelihood (lower is better) and RMSE = Root Mean Squared Error (lower is better)}
+    \label{tab:test_nll}
+\end{table}
+
+\paragraph{Results.} The complete performance metrics for all benchmarked models are presented in Table~\ref{tab:val_nll} (Validation) and Table~\ref{tab:test_nll} (Test). The validation results reveal a clear performance hierarchy. Purely deterministic methods like Random Forest serve as strong RMSE baselines. The classical Gaussian Process (GP) performs well but suffers from cubic scaling complexity that limits its practicality for large-scale applications~\cite{titsias2009variational}. Among the Neural Process family, performance scales with architectural complexity: the basic Conditional NP (CNP)~\cite{garnelo2018conditionalneuralprocesses} is significantly outperformed by attentive (\mbox{CANP})~\cite{kim2019attentiveneuralprocesses} and convolutional variants. Notably, both the ConvCNP~\cite{gordon2020convolutionalconditionalneuralprocesses} and the ConvGNP~\cite{andersson2024environmental}---which models a full covariance---show strong performance, demonstrating the power of convolutional architectures for spatial data. However, the Transformer-based models, including the pre-trained TabPFN~\cite{hollmann2023tabpfntransformersolvessmall} and our task-trained TNP-D~\cite{nguyen2023transformerneuralprocessesuncertaintyaware}, are the decisive top performers. The TNP-D achieves the best overall result on the validation set, securing a 4\% lower RMSE (4.90 vs. 5.16 \(\mu\)g/m\textsuperscript{3}) and a 57\% lower NLL (-0.44 vs. -0.19) than its closest non-pre-trained competitor, the GP. TabPFN, used here in a zero-shot capacity without any fine-tuning, also performs exceptionally well. The TNP-D's architecture, which assumes conditional independence between target points for faster, parallelized inference, is a highly effective modeling choice for this spatiotemporal task. Based on its strong validation performance and scalability, we adopt TNP-D as the surrogate model for all subsequent active learning experiments. Since sensor selection relies heavily on the quality of uncertainty estimates from the surrogate, TNP-D's superior calibration, as demonstrated by its low NLL, is particularly crucial for our active learning pipeline.
+
+% \subsection{Sensor Placement Results}
+% We now present the results of our primary experiment: a full active learning pipeline deployed across the entire Indian subcontinent, starting from the existing Central Pollution Control Board (CPCB) sensor locations as the initial context set ($X_c$). This large-scale evaluation assesses performance in a realistic, high-dimensional setting. We compare our GD-MI method against the widely-used MaxVar heuristic and a Random baseline over 5 independent runs. The test set RMSE, as a function of newly deployed sensors, is shown in Figure~\ref{fig:al_test_rmse}. The results demonstrate a clear performance hierarchy. Our GD-MI method yields a lower mean RMSE than both the greedy MaxVar heuristic and the Random baseline at nearly all budget sizes. The performance gain of GD-MI grows with the budget size, suggesting its joint optimization benefits become more pronounced in richer deployment regimes where avoiding spatial redundancy is critical. At a final deployment of 100 new stations, GD-MI achieves an RMSE of approximately 7.1, a 4\% relative reduction over MaxVar's 7.4. The non-overlapping error bars at this point suggest this improvement is consistent. These results highlight the practical utility of our approach for large-scale environmental monitoring tasks, demonstrating that joint optimization leads to a more efficient network design and lower overall predictive error than the widely-used MaxVar heuristic.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figs/case_study_MP.pdf}
+    \caption{Case study comparing placement effectiveness on a regional subset. The plot shows the RMSE on the validation set as a function of the number of new stations deployed. Our proposed GD-MI method is compared against the computationally expensive Mutual Information (MI), the greedy MaxVar method, and a Random baseline. While MI achieves the lowest error, our GD-MI method is highly competitive and consistently outperforms the other baselines. The shaded regions for the stochastic methods (GD-MI and Random) represent the interquartile range (25th to 75th percentile) over 5 independent runs.}
+    \label{fig:case_study_MP}
+\end{figure}
+
+\begin{figure}[h]
+    \centering    \includegraphics[width=\columnwidth]{figs/al_test_rmse_india.pdf}
+    \caption{Main active learning results on the test set. The plot shows the RMSE as a function of the number of new stations added to the existing CPCB network across India. Our GD-MI method is compared against the greedy MaxVar and a Random baseline. GD-MI consistently outperforms the baselines, with the performance gap widening as the sensor budget increases. Shaded regions represent the full min-max range of results over 5 random initializations.}
+    \label{fig:al_test_rmse}
+\end{figure}
+
+\subsection{Case Study: Benchmarking Against a Strong Heuristic}
+\label{sec:case_study_MP}
+To benchmark our method's accuracy against the powerful but computationally expensive Mutual Information (MI) heuristic, we conducted a focused case study. This experiment was performed on the Madhya Pradesh region of India, a geographical scope where the MI approach was computationally feasible. For this comparison, we used the existing Central Pollution Control Board (CPCB) sensor locations as the initial context set ($X_c$) (more details in supplementary material). We compare our GD-MI approach against MI, along with the MaxVar and Random baselines. The results, shown in Figure~\ref{fig:case_study_MP}, demonstrate the effectiveness of our joint optimization approach. As expected given its theoretical grounding, the greedy MI heuristic achieves the lowest predictive error (RMSE of 5.6 at k=9), establishing a clear performance benchmark. Crucially, our GD-MI approach is highly competitive. For a budget of k=9 sensors, it achieves an RMSE of 5.8, closing most of the performance gap with the MI heuristic while consistently outperforming the simpler MaxVar method (RMSE of 6.3). These findings suggest that our approach achieves accuracy approaching that of the powerful greedy method. This result is significant because it shows that the substantial gains in computational efficiency, which we demonstrate in the following section, do not come at a major cost to deployment accuracy, making our method a practical choice for real-world applications.
+
+\subsection{Sensor Placement Results}
+We now present the results of our primary experiment: a full active learning pipeline deployed across the entire Indian subcontinent, starting from the existing Central Pollution Control Board (CPCB) sensor locations as the initial context set ($X_c$). This large-scale evaluation assesses performance in a realistic, high-dimensional setting. We compare our GD-MI method against the widely-used MaxVar heuristic and a Random baseline over 5 independent runs. The test set RMSE, as a function of newly deployed sensors, is shown in Figure~\ref{fig:al_test_rmse}. The results demonstrate a clear performance hierarchy. Our GD-MI method yields a lower mean RMSE than both the greedy MaxVar heuristic and the Random baseline at nearly all budget sizes. The performance gain of GD-MI grows with the budget size, suggesting its joint optimization benefits become more pronounced in richer deployment regimes where avoiding spatial redundancy is critical. At a final deployment of 100 new stations, GD-MI achieves an RMSE of approximately 7.1, a 4\% relative reduction over MaxVar's 7.4. The non-overlapping error bars at this point suggest this improvement is consistent. These results highlight the practical utility of our approach for large-scale environmental monitoring tasks, demonstrating that joint optimization leads to a more efficient network design and lower overall predictive error than the widely-used MaxVar heuristic.
+
+% \subsection{Scalability Analysis} A critical barrier to the real-world adoption of sensor placement algorithms is their computational cost, especially as the number of potential locations grows. To rigorously evaluate the practical feasibility of our method, we conducted a scalability analysis designed to isolate the impact of the candidate pool size ($|X_{\text{pool}}|$). In this experiment, all methods were run on a single NVIDIA A100 GPU (see Appendix for full experimental details). The target set for the loss calculation was held constant, while the pool of candidate locations was varied from 500 to 20,000. The results, presented in Figure~\ref{fig:scalability}, demonstrate the architectural advantages of our gradient-based approach. The runtimes for both the Mutual Information (MI) and Max Variance (MaxVar) strategies exhibit clear linear scaling with respect to $|X_{\text{pool}}|$. As their algorithms must iterate through every candidate location, their computational cost grows proportionally to the size of the search space. At a pool size of 20,000 locations, the exhaustive search required by MI becomes prohibitively expensive, resulting in a runtime over two orders of magnitude slower than our proposed method. In contrast, the runtime of our Gradient Descent - Predictive Variance (GD-MI) method is independent of the pool size $|X_{\text{pool}}|$. The near-constant runtime profile in the plot demonstrates that the cost of our optimization process is decoupled from the number of candidate locations. While not strictly constant-time---as its cost still depends on factors like the number of optimization iterations---this independence from $|X_{\text{pool}}|$ is a fundamental advantage. 
+% \paragraph{Scalability is a significant advantage for social impact.} It means that optimizing sensor placements for a small city or an entire subcontinent requires nearly the same computational effort. For instance, designing a sensor network for the whole of India using our method can be completed in under an hour on a single GPU. In contrast, prior methods with linear or super-linear scaling would require days or weeks of computation for the same task, rendering them impractical for governmental agencies or NGOs that need to make timely, large-scale deployment decisions. Our framework thus makes high-quality, data-driven environmental monitoring computationally feasible at a national scale.
+
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=\columnwidth]{figs/scalability.pdf}
+%     \caption{Scalability analysis of sensor placement strategies. The plot shows the wall-clock time (log scale) required to select a batch of sensors as the number of candidate pool points increases. The runtime of our GD-MI method remains constant, demonstrating its independence from the pool size ($|X_{\text{pool}}|$). In contrast, the runtimes for the greedy Mutual Information (MI) and Max Variance (MaxVar) strategies exhibit linear scaling, as their costs are proportional to $|X_{\text{pool}}|$.}
+%     \label{fig:scalability}
+% \end{figure}
+
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=\columnwidth]{figs/al_results_val.pdf}
+% \caption{Performance comparison of sensor placement strategies on the validation set. The plot shows the mean predictive variance, averaged over the 2009-2010 validation data, as a function of the number of newly deployed sensors. Our proposed joint optimization method, GD-MI, is compared against the greedy MaxVar heuristic and a Random baseline. For sensor budgets greater than 40, GD-MI achieves a lower predictive variance than the other methods shown. Shaded areas represent the standard deviation over 5 independent runs.}
+% \label{fig:al_results_val}
+% \end{figure}
+
+\subsection{Qualitative Analysis}
+
+To provide an intuitive understanding of placement behavior, we visualize the locations selected by the MaxVar heuristic and our GD-MI method for a representative time slice from February 1, 2012 (Figure~\ref{fig:qualitative_20}). The analysis reveals clear differences in the resulting network designs. The greedy MaxVar strategy exhibits two suboptimal patterns. First, it creates dense spatial clusters by aggressively targeting high-error regions. Second, it frequently places sensors along the geographical boundaries, reducing effective inland coverage. This combined behavior results in a redundant and poorly distributed network. In contrast, our GD-MI method produces a more spatially balanced and efficient network. The joint optimization process naturally avoids both clustering and boundary-placement issues. It also learns to place sensors away from existing CPCB stations, targeting unexplored regions to maximize new information. The resulting placements provide superior geographical coverage, confirming that joint optimization leads to a more effective and informative network design than a simple greedy approach. Placements for other budget sizes exhibit similar patterns and are included in supplementary material.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figs/quality_20_india.pdf}
+    \caption{
+        Qualitative comparison of sensor placements on 2012-02-01. Red markers show sensors selected by GD-MI; blue markers show those selected by MaxVar. Black dots indicate existing CPCB stations. GD-MI yields better spatial coverage, avoiding clustering and boundary bias common in MaxVar placements.}
+    \label{fig:qualitative_20}
+\end{figure}
+
+\section{Discussion}
+
+Our results demonstrate that reframing sensor placement as a continuous, gradient-based optimization problem can effectively overcome the longstanding trade-off between accuracy and scalability. By jointly optimizing sensor coordinates and decoupling runtime from the number of candidate sites, our approach provides a practical solution for large-scale air quality monitoring. The qualitative analysis further shows that our method produces more spatially balanced sensor configurations than greedy heuristics, mitigating issues like clustering and boundary redundancy.
+
+However, several limitations open avenues for future research. A primary challenge is the sensitivity of gradient descent to initialization, which can lead to convergence at suboptimal local minima. This could be mitigated by running multiple optimizations with different seeds or by initializing from a fast heuristic placement. Additionally, our current objective function minimizes predictive variance—a useful statistical proxy for information gain—but does not explicitly consider equity or societal impact. Incorporating fairness-aware criteria, such as prioritizing underserved or high-risk populations, is an important extension. Finally, our method currently optimizes for a fixed snapshot in time. Extending it to a spatio-temporal setting, where sensors are dynamically scheduled across space and time, is a promising direction for increasing long-term robustness.
+
+Despite these limitations, our work provides a strong foundation for a new class of fast, differentiable sensor placement algorithms. By making high-quality monitoring network design computationally feasible at national and continental scales, this approach opens up new possibilities for scalable, data-driven environmental policy and public health planning.
+
+
+\section{Conclusion}
+
+We address the trade-off between accuracy and scalability in optimal sensor placement for air quality monitoring. Our method reframes the discrete placement task as a continuous optimization problem. By directly optimizing sensor coordinates, we overcome the limitations of greedy heuristics. Experiments on a continental-scale PM\textsubscript{2.5} reanalysis  dataset show that our approach achieves high placement quality while being orders of magnitude faster than traditional information-theoretic baselines. Unlike methods that scale with the number of candidate sites, our runtime remains constant, enabling efficient large-scale deployment. This approach offers a practical tool for AI-driven social impact, helping policymakers design more informative and cost-effective monitoring networks. Future extensions could incorporate fairness-aware or multi-objective criteria and explore joint spatiotemporal optimization.
+
+
+\bibliographystyle{aaai}
+\bibliography{main}
+
+\appendix
+\input{ReproducibilityChecklist}
+
+% \section{Experimental Setup}
+% \subsection{Dataset and Preprocessing}
+
+% Our study uses the V6.GL.02.03-0p10 monthly surface-level PM$_{2.5}$ dataset from Washington University in St. Louis (WUSTL), which has a 0.1\textdegree{} x 0.1\textdegree{} spatial resolution. The preprocessing pipeline involved several steps:
+
+% \paragraph{Data Aggregation and Filtering} We first aggregated all individual monthly NetCDF files from January 1998 to December 2019. Years after 2019 were excluded to avoid potential anomalies in air quality patterns caused by the COVID-19 pandemic. The aggregated global dataset was then spatially subsetted to a bounding box covering the Indian subcontinent (latitudes 5\textdegree{} to 39\textdegree{} N, longitudes 67\textdegree{} to 99\textdegree{} E).
+
+% \paragraph{Land Masking and Interpolation} To remove oceanic regions, we created a high-resolution land mask using a GeoJSON shapefile of India's borders. This mask was applied to retain only grid points falling within the landmass. Any negative PM$_{2.5}$ fill values were converted to NaN. Since some land-based grid cells still contained missing values, we performed a 2D linear interpolation for each monthly time slice using the \texttt{griddata} function from the SciPy library (\texttt{method='linear'}). This process was parallelized across all time steps for efficiency.
+
+% \paragraph{Data Transformation and Scaling} Before being used in our models, the raw PM$_{2.5}$ concentrations were transformed to stabilize training. First, a log-transform ($log(1 + x)$) was applied to reduce the positive skew of the data distribution. Following this, the data was standardized by subtracting the mean and dividing by the standard deviation. These statistics were calculated \textit{only} from the training set (1998-2008) and then applied to the validation and test sets to prevent data leakage.
+
+% The final preprocessed dataset was saved to a single NetCDF file that served as the input for all experiments.
+
+% \subsection{Surrogate Model Architecture}
+
+% Our surrogate model is a Diagonal Transformer Neural Process (TNP-D), implemented in PyTorch. The architecture consists of a Multi-Layer Perceptron (MLP) embedder, a Transformer encoder, and an MLP predictor (decoder). The input coordinates (\texttt{dim\_x=2}) and observations (\texttt{dim\_y=1}) are first concatenated and passed through a 4-layer embedding MLP to produce a 64-dimensional latent representation. This representation is then processed by a 6-layer Transformer encoder, where each layer uses a multi-head self-attention mechanism with 4 heads and a 128-dimensional feed-forward network. No dropout was applied. Finally, a 2-layer MLP predictor maps the encoded representation to the parameters of the final Gaussian predictive distribution. It outputs a 2-dimensional vector which is split to produce the mean and standard deviation, with the standard deviation bounded using a softplus function to ensure positivity.
+
+% \subsection{Model Training}
+
+% The TNP-D surrogate model was trained using a meta-learning approach on the preprocessed training dataset (1998-2008).
+
+% \paragraph{Task Construction}
+% During each training epoch, the data loader iterates through the monthly PM$_{2.5}$ fields. For each field, a training task is constructed by randomly sampling 700 grid points without replacement to form the context set ($X_c, Y_c$), and a distinct set of 5,000 points is sampled for the target set ($X_t, Y_t$).
+
+% \paragraph{Optimization and Early Stopping}
+% The model was trained for a set number of epochs to minimize the negative log-likelihood of the target data given the context data. We used the Adam optimizer with a learning rate of $1 \times 10^{-4}$. Validation was performed periodically, and the model checkpoint that achieved the lowest average validation loss was saved and used as the final surrogate model for all subsequent experiments.
+
+% \paragraph{Reproducibility}
+% For reproducibility, a fixed random seed of 42 was used for all random processes (NumPy, PyTorch). All model training was performed on a single NVIDIA A100 GPU.
+
+% \section{Placement Optimization and Baselines}
+% \label{app:placement}
+
+% \paragraph{GD-MI Optimization Details.}
+% For our GD-MI method, the coordinates of the $k$ new sensors were initialized by randomly sampling from the full candidate pool ($X_{\text{pool}}$). These coordinates were then defined as trainable \texttt{torch.nn.Parameter}s and optimized for 50 iterations using the Adam optimizer with a learning rate of $1 \times 10^{-2}$. The objective function consisted of two terms. The primary loss was the mean predictive variance over all target locations, as described in the main paper. To this, we added an out-of-region penalty term. This penalty grew exponentially if a sensor's coordinates drifted away from the valid land grid, ensuring all final placements were in feasible locations.
+
+% \paragraph{Baseline Implementation.}
+% The \textbf{MaxVar} and \textbf{Random} baselines were implemented for comparison.
+
+% The MaxVar baseline is a greedy, sequential selection method. The algorithm adds one sensor at a time until the budget $k$ is reached. In each step, it calculates the predictive variance of the surrogate model at every candidate location in the pool ($X_{\text{pool}}$), averaged over all time steps in the validation set. The location with the highest mean variance is selected. The model then predicts the PM$_{2.5}$ value at this new location, and this new location and its imputed value are added to the context set for the next iteration.
+
+% The Random baseline selects a unique subset of $k$ sensor locations by sampling uniformly without replacement from the candidate pool ($X_{\text{pool}}$).
+
+% The MI baseline, used only in the case study, follows a similar greedy procedure as MaxVar but uses the expected reduction in global posterior variance as its acquisition function.
+
+% \section{Additional Results}
+% This section provides the additional qualitative and quantitative results plots referenced in the main paper.
+
+
+% % \section{Additional Qualitative Results}
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{figs/quality_10.pdf}
+%     \caption{Caption}
+%     \label{fig:qualitative_10}
+% \end{figure}
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{figs/quality_50.pdf}
+%     \caption{Caption}
+%     \label{fig:qualitative_50}
+% \end{figure}
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{figs/quality_100.pdf}
+%     \caption{Caption}
+%     \label{fig:qualitative_100}
+% \end{figure}
+
+% % \begin{figure}
+% %     \centering
+% %     \includegraphics[width=\columnwidth]{figs/al_test_variance.pdf}
+% %     \caption{Caption}
+% %     \label{fig:al_test_variance}
+% % \end{figure}
+
+% % \begin{figure}
+% %     \centering
+% %     \includegraphics[width=\columnwidth]{figs/al_val_variance.pdf}
+% %     \caption{Caption}
+% %     \label{fig:al_val_variance}
+% % \end{figure}
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{figs/al_val_rmse.pdf}
+%     \caption{Caption}
+%     \label{fig:al_val_rmse}
+% \end{figure}
+
+
+\end{document}

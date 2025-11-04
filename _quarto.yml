@@ -1,0 +1,27 @@
+project:
+  type: website
+  output-dir: docs
+
+website:
+  title: "Scalable Air-Quality Sensor Placement"
+  navbar:
+    left:
+      - text: "Home"
+        href: index.qmd
+      - text: "Paper"
+        href: https://arxiv.org
+    right:
+      - icon: github
+        href: https://github.com/sustainability-lab/gdmi
+
+format:
+  html:
+    theme:
+      light: [cosmo, custom.scss]
+    css: styles.css
+    toc: true
+    toc-depth: 2
+    anchor-sections: true
+    smooth-scroll: true
+    code-copy: true
+    code-overflow: wrap
